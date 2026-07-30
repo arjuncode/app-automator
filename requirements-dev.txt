@@ -1,0 +1,4 @@
+# Only needed for running the tests / the script locally.
+# The serverless job installs its own deps (see resources/reconcile_job.yml).
+databricks-sdk>=0.30.0
+pyyaml>=6.0

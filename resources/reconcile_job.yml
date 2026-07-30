@@ -1,0 +1,46 @@
+# The one job this bundle deploys.
+#
+# It runs on SERVERLESS compute (no cluster to size or leave running) on a
+# schedule, executes src/reconcile.py, and that script starts/stops your apps
+# to match config/apps.yml. Serverless + a tiny periodic run = very low cost.
+resources:
+  jobs:
+    app_automator:
+      name: "[App Automator] Reconcile app on/off schedules"
+      description: >-
+        Reads config/apps.yml and starts or stops Databricks Apps so their
+        running state matches the on/off windows you defined. Idempotent.
+
+      # Wake up on a cron; the script decides what (if anything) to change.
+      schedule:
+        quartz_cron_expression: ${var.reconcile_cron}
+        # The script interprets each app's own timezone, so this can be UTC.
+        timezone_id: UTC
+        pause_status: UNPAUSED
+
+      # Email yourself if a reconcile run ever fails.
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+
+      tasks:
+        - task_key: reconcile
+          # Serverless: no job_cluster / new_cluster block at all.
+          spark_python_task:
+            python_file: ../src/reconcile.py
+            parameters:
+              - "--config"
+              - "../config/apps.yml"
+              - "--dry-run"
+              - ${var.dry_run}
+          # Pull the SDK into the serverless environment.
+          environment_key: default
+
+      # Serverless environment: just the Python deps we need.
+      environments:
+        - environment_key: default
+          spec:
+            client: "3"
+            dependencies:
+              - databricks-sdk>=0.30.0
+              - pyyaml>=6.0
