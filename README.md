@@ -7,7 +7,7 @@ only need to be up during business hours, App Automator turns them **on in the
 morning and off at night** — automatically — so you don't pay for idle compute
 overnight and on weekends.
 
-It's a single, tiny [Databricks Asset Bundle (DAB)](https://docs.databricks.com/dev-tools/bundles/index.html)
+It's a single, tiny [Declarative Automation Bundle (DAB)](https://docs.databricks.com/dev-tools/bundles/index.html)
 that deploys **one serverless job**. You list your apps and their hours in a
 simple YAML file, deploy once, and forget about it.
 
