@@ -104,6 +104,7 @@ Everything lives in [`config/apps.yml`](config/apps.yml). Each app supports:
 | `timezone` | –        | IANA timezone (e.g. `America/Los_Angeles`). Defaults to `default_timezone`. |
 | `days`     | –        | Days to run: any of `[mon,tue,wed,thu,fri,sat,sun]`. Defaults to Mon–Fri.   |
 | `enabled`  | –        | `false` to make the automator ignore this app. Defaults to `true`.          |
+| `manual_start` | –    | `true` to never auto-start the app (you start it yourself); it is still stopped outside its window. Defaults to `false`. |
 
 **Overnight windows** work naturally — if `stop` is earlier than `start`, the
 app stays on through midnight:

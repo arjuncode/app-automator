@@ -51,6 +51,8 @@ class AppSchedule:
     tz: ZoneInfo
     days: list[int]
     enabled: bool = True
+    # True = never auto-start; a person starts the app. It is still auto-stopped.
+    manual_start: bool = False
     # Populated during reconcile for the summary line.
     notes: list[str] = field(default_factory=list)
 
@@ -119,6 +121,14 @@ def _resolve_tz(name: str, app_name: str) -> ZoneInfo:
         ) from exc
 
 
+def _parse_bool(value, field_name: str, app_name: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"App '{app_name}': '{field_name}' must be true or false, got {value!r}."
+        )
+    return value
+
+
 def load_config(path: str) -> list[AppSchedule]:
     """Parse config/apps.yml into a list of AppSchedule objects."""
     with open(path, "r", encoding="utf-8") as fh:
@@ -148,6 +158,7 @@ def load_config(path: str) -> list[AppSchedule]:
                 tz=_resolve_tz(tz_name, name),
                 days=_parse_days(entry.get("days"), name),
                 enabled=bool(entry.get("enabled", True)),
+                manual_start=_parse_bool(entry.get("manual_start", False), "manual_start", name),
             )
         )
     return schedules
@@ -200,6 +211,11 @@ def reconcile(config_path: str, dry_run: bool, profile: str | None = None) -> in
 
         if want_on == is_on:
             print(f"  = {sched.name}: already {want_word} (state={state.value}, {local})")
+            continue
+
+        if want_on and sched.manual_start:
+            print(f"  - {sched.name}: in window but manual_start — leaving OFF "
+                  f"(state={state.value}, {local})")
             continue
 
         # A change is needed.

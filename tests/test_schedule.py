@@ -64,6 +64,27 @@ def run():
     check(pt.should_be_on(at(2026, 7, 30, 9, 0, tz=ZoneInfo("America/Los_Angeles"))),
           "PT 09:00 -> on")
 
+    # manual_start parsing: defaults to False, accepts true, rejects non-bool.
+    import tempfile
+
+    def _load(body):
+        with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
+            fh.write(body)
+        try:
+            return load_config(fh.name)
+        finally:
+            os.unlink(fh.name)
+
+    base = "apps:\n  - name: a\n    start: '09:00'\n    stop: '17:00'\n"
+    check(_load(base)[0].manual_start is False, "manual_start defaults to false")
+    check(_load(base + "    manual_start: true\n")[0].manual_start is True,
+          "manual_start: true parses")
+    try:
+        _load(base + "    manual_start: 'yes please'\n")
+        check(False, "manual_start non-bool rejected")
+    except ValueError:
+        check(True, "manual_start non-bool rejected")
+
     # Config parsing round-trip.
     cfg = load_config(os.path.join(os.path.dirname(__file__), "..", "config", "apps.yml"))
     check(len(cfg) == 3, "example config parses 3 apps")
