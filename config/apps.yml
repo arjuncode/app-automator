@@ -39,19 +39,48 @@
 
 settings:
   # Timezone used for any app that doesn't specify its own.
-  default_timezone: "America/Los_Angeles"
+  default_timezone: "America/New_York"
 
 apps:
-  # Business-hours app: start 9am, stop 5pm, weekdays only
-  - name: dev-*
-    start: "09:00"
-    stop: "17:00"
-    manual_start: true
-    days: [mon,tue, wed, thu, fri]
+  # ---- Examples — replace these with your own apps. ----
 
-  - name: event-tracker-playground
-    start: "09:00"
-    stop: "17:00"
-    manual_start: true
+  # Business-hours app: start 8am, stop 7pm, weekdays only, Eastern time.
+  - name: my-dashboard-app
+    start: "08:00"
+    stop: "19:00"
     days: [mon, tue, wed, thu, fri]
 
+  # A second app in a different timezone, running 7 days a week.
+  - name: my-west-coast-app
+    start: "09:30"
+    stop: "18:00"
+    timezone: "America/Los_Angeles"
+    days: [mon, tue, wed, thu, fri, sat, sun]
+
+  # Overnight batch UI: start at 10pm, stop at 6am the next morning.
+  - name: my-overnight-app
+    start: "22:00"
+    stop: "06:00"
+    enabled: false   # flip to true to activate
+
+  # Start-on-demand app: never auto-started — someone starts it when they
+  # need it — but always auto-stopped at 6pm so it can't run all night.
+  - name: my-adhoc-app
+    start: "08:00"
+    stop: "18:00"
+    manual_start: true
+
+  # Wildcard: every app whose name starts with "my-sandbox-" follows this
+  # schedule. Quote patterns. An exact name above/below always wins over a
+  # pattern; among patterns, the first match in this file wins.
+  - name: "my-sandbox-*"
+    start: "09:00"
+    stop: "17:00"
+
+  # Catch-all for every other app in the workspace. Keep it LAST so the
+  # entries above take precedence. Uncomment with care: it touches every app
+  # the job can see.
+  # - name: "*"
+  #   start: "08:00"
+  #   stop: "18:00"
+  #   manual_start: true

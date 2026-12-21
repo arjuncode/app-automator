@@ -120,8 +120,10 @@ def run():
 
     # Config parsing round-trip.
     cfg = load_config(os.path.join(os.path.dirname(__file__), "..", "config", "apps.yml"))
-    check(len(cfg) == 3, "example config parses 3 apps")
+    check(len(cfg) == 5, "example config parses 5 entries")
     check(any(not c.enabled for c in cfg), "one example app is disabled")
+    check(any(c.manual_start for c in cfg), "one example uses manual_start")
+    check(any(is_pattern(c.name) for c in cfg), "one example uses a wildcard")
 
     print("\nAll schedule tests passed.")
 
