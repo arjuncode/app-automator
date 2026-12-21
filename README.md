@@ -98,12 +98,13 @@ Everything lives in [`config/apps.yml`](config/apps.yml). Each app supports:
 
 | Field      | Required | Description                                                                 |
 |------------|----------|-----------------------------------------------------------------------------|
-| `name`     | ✅       | App name exactly as in `databricks apps list`.                              |
+| `name`     | ✅       | App name exactly as in `databricks apps list`, or a glob pattern (`dev*`, `*`). See [Wildcards](#wildcards). |
 | `start`    | ✅       | Time to turn the app **on**, `"HH:MM"` 24-hour.                             |
 | `stop`     | ✅       | Time to turn the app **off**, `"HH:MM"` 24-hour.                            |
 | `timezone` | –        | IANA timezone (e.g. `America/Los_Angeles`). Defaults to `default_timezone`. |
 | `days`     | –        | Days to run: any of `[mon,tue,wed,thu,fri,sat,sun]`. Defaults to Mon–Fri.   |
 | `enabled`  | –        | `false` to make the automator ignore this app. Defaults to `true`.          |
+| `manual_start` | –    | `true` to never auto-start the app (you start it yourself); it is still stopped outside its window. Defaults to `false`. |
 
 **Overnight windows** work naturally — if `stop` is earlier than `start`, the
 app stays on through midnight:
@@ -114,8 +115,35 @@ app stays on through midnight:
     stop:  "06:00"   # 6 AM next day
 ```
 
-**Apps you don't list are never touched.** App Automator only ever starts or
-stops apps that appear in this file.
+### Wildcards
+
+`name` can be a glob pattern, so one entry covers many apps:
+
+```yaml
+  - name: dev-lab         # exact entry wins over the pattern below
+    start: "09:00"
+    stop:  "17:00"
+    enabled: false        # ...so dev-lab is left alone
+
+  - name: "dev*"          # every other app whose name starts with "dev"
+    start: "09:00"
+    stop:  "17:00"
+
+  - name: "*"             # every remaining app in the workspace
+    start: "08:00"
+    stop:  "18:00"
+    manual_start: true
+```
+
+Patterns use `*` (any characters), `?` (one character) and `[...]`, and are
+case-sensitive. Quote them in YAML. When several entries match the same app,
+an **exact name beats any pattern**, and among patterns the **first one in the
+file wins**, so list narrow patterns before broad ones.
+
+**Apps no entry matches are never touched.** App Automator only ever starts or
+stops apps that match an entry in this file. Be careful with `"*"`: it matches
+every app the job's identity can see, and starting or stopping one it lacks
+`CAN_MANAGE` on is an error that fails the run.
 
 After editing the config, **redeploy** to push the change:
 ```bash
@@ -131,7 +159,9 @@ The job runs [`src/reconcile.py`](src/reconcile.py), which is **idempotent**:
 1. Reads `config/apps.yml`.
 2. For each app, computes whether it *should* be running right now (based on
    its `start`/`stop`/`days`/`timezone`).
-3. Fetches the app's actual compute state via the Databricks SDK.
+3. Lists the workspace's apps once via the Databricks SDK, matches each to the
+   config entry that governs it (exact names and wildcard patterns), and reads
+   its actual compute state.
 4. If they differ, it calls `apps.start()` or `apps.stop()`. If they already
    match, it does nothing.
 
@@ -225,7 +255,7 @@ app-automator/
 app's compute. Your app code and deployment are untouched.
 
 **What if an app in my config doesn't exist?** It's logged as a `NOT FOUND`
-warning and skipped; the run still succeeds and other apps still reconcile.
+warning (or `matched no apps` for a pattern) and skipped; the run still succeeds and other apps still reconcile.
 (So the job won't turn red just because of a typo in one app name.)
 
 **Who does the job run as?** By default, the identity that deployed the bundle.

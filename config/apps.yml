@@ -10,6 +10,12 @@
 #  Fields per app:
 #    name      (required) The app's name, exactly as shown in
 #              `databricks apps list` (the "Name" column). NOT the URL.
+#              May be a glob pattern: "dev*" = every app whose name starts
+#              with "dev"; "*" = every app in the workspace.
+#              If several entries match one app, an exact name wins over a
+#              pattern; otherwise the FIRST matching pattern in this file
+#              wins. Use an exact entry with `enabled: false` to exclude one
+#              app from a pattern.
 #    start     (required) Time of day to turn the app ON,  "HH:MM" 24-hour.
 #    stop      (required) Time of day to turn the app OFF, "HH:MM" 24-hour.
 #    timezone  (optional) IANA timezone for this app's times.
@@ -20,11 +26,15 @@
 #              On days NOT listed, the app is kept stopped all day.
 #    enabled   (optional) Set to false to make the automator ignore this app
 #              entirely (it won't be started or stopped). Defaults to true.
+#    manual_start (optional) Set to true to never auto-START this app; a
+#              person starts it when needed. It is still auto-STOPPED
+#              outside its window. Defaults to false.
 #
 #  Overnight windows work: if `stop` is earlier than `start` (e.g. start 22:00,
 #  stop 06:00) the app is treated as running through midnight.
 #
-#  Anything not listed here is never touched — apps you don't manage are safe.
+#  Apps not matched by any entry are never touched. Careful with "*": it
+#  matches every app the job's identity can see.
 # -----------------------------------------------------------------------------
 
 settings:
@@ -52,3 +62,25 @@ apps:
     start: "22:00"
     stop: "06:00"
     enabled: false   # flip to true to activate
+
+  # Start-on-demand app: never auto-started — someone starts it when they
+  # need it — but always auto-stopped at 6pm so it can't run all night.
+  - name: my-adhoc-app
+    start: "08:00"
+    stop: "18:00"
+    manual_start: true
+
+  # Wildcard: every app whose name starts with "my-sandbox-" follows this
+  # schedule. Quote patterns. An exact name above/below always wins over a
+  # pattern; among patterns, the first match in this file wins.
+  - name: "my-sandbox-*"
+    start: "09:00"
+    stop: "17:00"
+
+  # Catch-all for every other app in the workspace. Keep it LAST so the
+  # entries above take precedence. Uncomment with care: it touches every app
+  # the job can see.
+  # - name: "*"
+  #   start: "08:00"
+  #   stop: "18:00"
+  #   manual_start: true
