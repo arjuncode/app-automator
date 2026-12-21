@@ -18,6 +18,7 @@ import argparse
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, time
+from fnmatch import fnmatchcase
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -164,17 +165,40 @@ def load_config(path: str) -> list[AppSchedule]:
     return schedules
 
 
-def _current_state(w: WorkspaceClient, app_name: str) -> ComputeState | None:
-    """Return the app's current compute state, or None if it doesn't exist."""
-    from databricks.sdk.errors import NotFound
+def is_pattern(name: str) -> bool:
+    """True if a config `name` is a glob pattern (e.g. 'dev*', '*')."""
+    return any(ch in name for ch in "*?[")
 
-    try:
-        app = w.apps.get(name=app_name)
-    except NotFound:
-        return None
-    if app.compute_status is None:
-        return None
-    return app.compute_status.state
+
+def resolve_targets(
+    schedules: list[AppSchedule], app_names: list[str]
+) -> tuple[list[tuple[str, AppSchedule]], list[AppSchedule]]:
+    """Decide which config entry governs each workspace app.
+
+    An exact-name entry beats any pattern; among patterns, the first matching
+    entry in the file wins. Returns (app, entry) pairs in config order, plus
+    the entries that matched no app at all.
+    """
+    owner: dict[str, AppSchedule] = {}
+    existing = set(app_names)
+    for sched in schedules:
+        if not is_pattern(sched.name) and sched.name in existing:
+            owner.setdefault(sched.name, sched)
+    for sched in schedules:
+        if is_pattern(sched.name):
+            for app in sorted(existing):
+                if fnmatchcase(app, sched.name):
+                    owner.setdefault(app, sched)
+
+    unmatched = [
+        s for s in schedules
+        if not any(fnmatchcase(app, s.name) for app in existing)
+    ]
+    targets: list[tuple[str, AppSchedule]] = []
+    for sched in schedules:
+        for app in sorted(a for a, s in owner.items() if s is sched):
+            targets.append((app, sched))
+    return targets, unmatched
 
 
 def reconcile(config_path: str, dry_run: bool, profile: str | None = None) -> int:
@@ -185,52 +209,66 @@ def reconcile(config_path: str, dry_run: bool, profile: str | None = None) -> in
 
     now = datetime.now(tz=ZoneInfo("UTC"))
     print(f"App Automator reconcile @ {now.isoformat()}  (dry_run={dry_run})")
-    print(f"Managing {len(schedules)} app(s) from {config_path}\n")
+
+    states: dict[str, ComputeState | None] = {
+        app.name: (app.compute_status.state if app.compute_status else None)
+        for app in w.apps.list()
+        if app.name
+    }
+    targets, unmatched = resolve_targets(schedules, list(states))
+    print(f"{len(schedules)} config entr(ies) from {config_path} -> "
+          f"{len(targets)} app(s)\n")
 
     changed = 0
     errors = 0
     warnings = 0
-    for sched in schedules:
+    for sched in unmatched:
+        # Likely a typo or an app not created yet. Warn and keep going —
+        # don't fail the whole scheduled job over one entry.
+        what = "matched no apps" if is_pattern(sched.name) else "NOT FOUND in workspace"
+        print(f"  ! {sched.name}: {what} — skipping "
+              f"(check the name in `databricks apps list`).")
+        warnings += 1
+
+    for app_name, sched in targets:
+        label = app_name if app_name == sched.name else f"{app_name} (via '{sched.name}')"
         if not sched.enabled:
-            print(f"  - {sched.name}: skipped (enabled: false)")
+            print(f"  - {label}: skipped (enabled: false)")
             continue
 
-        want_on = sched.should_be_on(now)
-        state = _current_state(w, sched.name)
+        state = states[app_name]
         if state is None:
-            # Missing app = likely a typo or an app not created yet. Warn and
-            # keep going — don't fail the whole scheduled job over one entry.
-            print(f"  ! {sched.name}: NOT FOUND in workspace — skipping "
-                  f"(check the name in `databricks apps list`).")
+            print(f"  ! {label}: no compute status reported — skipping.")
             warnings += 1
             continue
 
+        want_on = sched.should_be_on(now)
         is_on = state in _RUNNING_STATES
         want_word = "ON" if want_on else "OFF"
         local = now.astimezone(sched.tz).strftime("%a %H:%M %Z")
 
         if want_on == is_on:
-            print(f"  = {sched.name}: already {want_word} (state={state.value}, {local})")
+            print(f"  = {label}: already {want_word} (state={state.value}, {local})")
             continue
 
         if want_on and sched.manual_start:
-            print(f"  - {sched.name}: in window but manual_start — leaving OFF "
+            print(f"  - {label}: in window but manual_start — leaving OFF "
                   f"(state={state.value}, {local})")
             continue
 
         # A change is needed.
         action = "START" if want_on else "STOP"
-        print(f"  > {sched.name}: {action} (state={state.value} -> want {want_word}, {local})")
+        print(f"  > {label}: {action} (state={state.value} -> want {want_word}, {local})")
         changed += 1
         if dry_run:
             continue
         try:
             if want_on:
-                w.apps.start(name=sched.name)
+                w.apps.start(name=app_name)
             else:
-                w.apps.stop(name=sched.name)
+                w.apps.stop(name=app_name)
         except Exception as exc:  # noqa: BLE001 - keep going for other apps
-            print(f"    ERROR {action} {sched.name}: {exc}")
+            print(f"    ERROR {action} {app_name}: {exc}")
             errors += 1
 
     verb = "would change" if dry_run else "changed"

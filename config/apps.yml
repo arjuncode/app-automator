@@ -10,6 +10,12 @@
 #  Fields per app:
 #    name      (required) The app's name, exactly as shown in
 #              `databricks apps list` (the "Name" column). NOT the URL.
+#              May be a glob pattern: "dev*" = every app whose name starts
+#              with "dev"; "*" = every app in the workspace.
+#              If several entries match one app, an exact name wins over a
+#              pattern; otherwise the FIRST matching pattern in this file
+#              wins. Use an exact entry with `enabled: false` to exclude one
+#              app from a pattern.
 #    start     (required) Time of day to turn the app ON,  "HH:MM" 24-hour.
 #    stop      (required) Time of day to turn the app OFF, "HH:MM" 24-hour.
 #    timezone  (optional) IANA timezone for this app's times.
@@ -27,7 +33,8 @@
 #  Overnight windows work: if `stop` is earlier than `start` (e.g. start 22:00,
 #  stop 06:00) the app is treated as running through midnight.
 #
-#  Anything not listed here is never touched — apps you don't manage are safe.
+#  Apps not matched by any entry are never touched. Careful with "*": it
+#  matches every app the job's identity can see.
 # -----------------------------------------------------------------------------
 
 settings:
@@ -36,23 +43,11 @@ settings:
 
 apps:
   # Business-hours app: start 9am, stop 5pm, weekdays only
-  - name: dev-lab
+  - name: dev-*
     start: "09:00"
     stop: "17:00"
     manual_start: true
-    days: [tue, wed, thu, fri]
-
-  - name: dev-switchback
-    start: "09:00"
-    stop: "17:00"
-    manual_start: true
-    days: [tue, wed, thu, fri]
-
-  - name: dev-rehearsal
-    start: "09:00"
-    stop: "17:00"
-    manual_start: true
-    days: [tue, wed, thu, fri]
+    days: [mon,tue, wed, thu, fri]
 
   - name: event-tracker-playground
     start: "09:00"

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from reconcile import AppSchedule, load_config  # noqa: E402
+from reconcile import AppSchedule, is_pattern, load_config, resolve_targets  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 
@@ -84,6 +84,39 @@ def run():
         check(False, "manual_start non-bool rejected")
     except ValueError:
         check(True, "manual_start non-bool rejected")
+
+    # Wildcard resolution.
+    def named(name, **kw):
+        s = _sched("09:00", "17:00", [0, 1, 2, 3, 4])
+        s.name = name
+        for k, v in kw.items():
+            setattr(s, k, v)
+        return s
+
+    apps = ["dev-lab", "dev-switchback", "prod-api", "event-tracker"]
+    exact = named("dev-lab", enabled=False)
+    dev = named("dev*")
+    star = named("*")
+    ghost = named("ghost-app")
+    nomatch = named("qa-*")
+    targets, unmatched = resolve_targets([star, dev, exact, ghost, nomatch], apps)
+    owner = {a: s for a, s in targets}
+    check(owner["dev-lab"] is exact, "exact name beats patterns")
+    check(owner["dev-switchback"] is star, "first matching pattern wins")
+    check(owner["prod-api"] is star, "'*' matches everything else")
+    check(len(targets) == 4, "each app governed by exactly one entry")
+    check(unmatched == [ghost, nomatch], "missing exact name and empty pattern reported")
+
+    targets, _ = resolve_targets([dev, star], apps)
+    owner = {a: s for a, s in targets}
+    check(owner["dev-lab"] is dev and owner["dev-switchback"] is dev,
+          "'dev*' matches names starting with dev")
+    check(owner["prod-api"] is star, "'*' picks up the rest")
+
+    targets, _ = resolve_targets([named("dev-lab"), named("dev-lab")], apps)
+    check(len(targets) == 1, "duplicate exact entries reconcile once")
+    check(not is_pattern("dev-lab") and is_pattern("dev*") and is_pattern("*"),
+          "is_pattern detects globs")
 
     # Config parsing round-trip.
     cfg = load_config(os.path.join(os.path.dirname(__file__), "..", "config", "apps.yml"))
